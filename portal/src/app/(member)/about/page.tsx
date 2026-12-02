@@ -3,7 +3,7 @@ import { requireViewer } from "@/lib/auth";
 import { memberAccessError } from "@/lib/authz";
 import { resolveLandingPath } from "@/lib/account/routing";
 import { Card, PageHeader } from "@/components/ui";
-import { aboutParagraphs, founders, council, policySections } from "@/lib/about-content";
+import { aboutParagraphs, founders, council, committees, policySections } from "@/lib/about-content";
 
 export const metadata = { title: "About · MCAC Members Portal" };
 
@@ -21,9 +21,13 @@ export default async function AboutPage() {
       <Card className="grid gap-3 p-5">
         <h2 className="text-lg font-semibold text-ink">Leadership Team</h2>
         <h3 className="font-semibold">Founders</h3>
-        <ul>{founders.map(name => <li key={name}>{name}</li>)}</ul>
+        <ul aria-label="Founders">{founders.map(name => <li key={name}>{name}</li>)}</ul>
         <h3 className="font-semibold">Executive Council Members</h3>
-        <ul>{council.map(name => <li key={name}>{name}</li>)}</ul>
+        <ul aria-label="Executive Council Members">{council.map(name => <li key={name}>{name}</li>)}</ul>
+        {committees.map(committee => <div className="grid gap-3" key={committee.title}>
+          <h3 className="font-semibold">{committee.title}</h3>
+          <ul aria-label={committee.title}>{committee.members.map(name => <li key={name}>{name}</li>)}</ul>
+        </div>)}
       </Card>
       <Card className="grid gap-3 p-5">
         <h2 className="text-lg font-semibold text-ink">MCAC Membership Guidelines</h2>
