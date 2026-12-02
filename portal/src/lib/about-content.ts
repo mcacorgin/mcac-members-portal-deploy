@@ -4,6 +4,10 @@ export const aboutParagraphs = [
 ];
 export const founders = ['Sandeep Ogale', 'Sachin Kelkar', 'Shilpa Ogale'];
 export const council = ['Ajit Pandit', 'Amit Oke', 'Gayatri Sonawane', 'Jagjit Mahabal', 'Jayant Falke', 'Narendra Dingankar', 'Nilesh Naik', 'Rasika Ketkar', 'Sarang Tembe', 'Sarika Samant', 'Shrirang Tambe'];
+export const committees = [
+  { title: 'Membership Committee', members: ['Amit Oke', 'Ajit Pandit', 'Jagjit Mahabal', 'Jayant Falke', 'Sachin Kelkar', 'Shilpa Ogale'] },
+  { title: 'Ethics and Disciplinary Committee', members: ['Nilesh Naik', 'Prathmesh Joglekar', 'Gayatri Sonawane', 'Shilpa Ogale', 'Shrirang Tambe', 'Rasika Ketkar'] },
+];
 export const policySections = [
   { title: 'MCAC Membership Policy as outlined in the AOP document', groups: [
     { title: 'Rights of Members', clauses: [
