@@ -3,10 +3,10 @@ export const aboutParagraphs = [
   'The vision of MCAC is to build a strong and credible ecosystem of Marathi professionals by leveraging their collective expertise, experience and networks to foster business opportunities, strategic partnerships, professional excellence and mutual growth. The Association also seeks to promote mentorship, entrepreneurship and collective contribution towards the broader business community.',
 ];
 export const founders = ['Sandeep Ogale', 'Sachin Kelkar', 'Shilpa Ogale'];
-export const council = ['Ajit Pandit', 'Amit Oke', 'Gayatri Sonawane', 'Jagjit Mahabal', 'Jayant Falke', 'Narendra Dingankar', 'Nilesh Naik', 'Rasika Ketkar', 'Sarang Tembe', 'Sarika Samant', 'Shrirang Tambe'];
+export const council = ['Ajit Pandit', 'Amit Oke', 'Gayatri Sonavane', 'Jagjit Mahabal', 'Jayant Falke', 'Narendra Dingankar', 'Nilesh Naik', 'Rasika Ketkar', 'Sarang Tembe', 'Sarika Samant', 'Shrirang Tambe'];
 export const committees = [
   { title: 'Membership Committee', members: ['Amit Oke', 'Ajit Pandit', 'Jagjit Mahabal', 'Jayant Falke', 'Sachin Kelkar', 'Shilpa Ogale'] },
-  { title: 'Ethics and Compliance Committee', members: ['Nilesh Naik', 'Prathmesh Joglekar', 'Gayatri Sonawane', 'Shilpa Ogale', 'Shrirang Tambe', 'Rasika Ketkar'] },
+  { title: 'Ethics and Compliance Committee', members: ['Nilesh Naik', 'Prathmesh Joglekar', 'Gayatri Sonavane', 'Shilpa Ogale', 'Shrirang Tambe', 'Rasika Ketkar'] },
   { title: 'IT Initiative', members: ['Sachin Kelkar', 'Adit Karode', 'Abhi Karode'] },
   { title: 'Communication', members: ['Sarika Samant', 'Sarang Tembe'] },
 ];
