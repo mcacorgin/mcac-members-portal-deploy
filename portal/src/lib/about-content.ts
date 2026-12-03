@@ -7,6 +7,8 @@ export const council = ['Ajit Pandit', 'Amit Oke', 'Gayatri Sonawane', 'Jagjit M
 export const committees = [
   { title: 'Membership Committee', members: ['Amit Oke', 'Ajit Pandit', 'Jagjit Mahabal', 'Jayant Falke', 'Sachin Kelkar', 'Shilpa Ogale'] },
   { title: 'Ethics and Compliance Committee', members: ['Nilesh Naik', 'Prathmesh Joglekar', 'Gayatri Sonawane', 'Shilpa Ogale', 'Shrirang Tambe', 'Rasika Ketkar'] },
+  { title: 'IT Initiative', members: ['Sachin Kelkar', 'Adit Karode', 'Abhi Karode'] },
+  { title: 'Communication', members: ['Sarika Samant', 'Sarang Tembe'] },
 ];
 export const policySections = [
   { title: 'MCAC Membership Policy as outlined in the AOP document', groups: [
