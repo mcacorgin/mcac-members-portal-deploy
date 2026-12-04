@@ -10,6 +10,7 @@ import {
 } from "@/lib/authz";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
 import { escapeLike } from "@/lib/sql-text";
+import { mentionDetail } from "./mention-detail";
 import { POST_TYPE_NAMES, type PostTypeName } from "./types";
 import { OPPORTUNITY_MANDATE_TYPES, type OpportunityMandateType } from "./opportunity";
 
@@ -102,6 +103,8 @@ export async function searchMentionableMembers(
     .select({
       id: tables.users.id,
       name: tables.users.name,
+      profession: tables.profiles.profession,
+      city: tables.profiles.city,
       title: tables.profiles.title,
       company: tables.profiles.company,
     })
@@ -122,7 +125,7 @@ export async function searchMentionableMembers(
       .map((row) => ({
         id: row.id,
         name: row.name,
-        detail: [row.title, row.company].filter(Boolean).join(" · "),
+        detail: mentionDetail(row),
       })),
   );
 }
