@@ -9,8 +9,17 @@ const globalForDb = globalThis as unknown as {
   pgClient?: ReturnType<typeof postgres>;
 };
 
+// Reused serverless instances keep sockets the pooler may have dropped without
+// notice; a query on a dead socket waited until the 300 s platform limit.
+// Close idle sockets, recycle old ones, and give up fast on a bad connect.
 const client =
-  globalForDb.pgClient ?? postgres(connectionString, { max: 10 });
+  globalForDb.pgClient ??
+  postgres(connectionString, {
+    max: 10,
+    idle_timeout: 20,
+    max_lifetime: 60 * 5,
+    connect_timeout: 10,
+  });
 if (process.env.NODE_ENV !== "production") globalForDb.pgClient = client;
 
 export const db = drizzle(client, { schema });

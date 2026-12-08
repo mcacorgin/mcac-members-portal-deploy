@@ -12,6 +12,7 @@ import type { Viewer } from "@/lib/authz";
 import { db, tables } from "@/db";
 import { eq } from "drizzle-orm";
 import { ProfilePromptBanner } from "@/components/profile-prompt-banner";
+import { signOutAction } from "@/app/(auth)/actions";
 
 // Shared rail/header/tabs shell, extracted mechanically from the (member)
 // layout so member and admin pages render inside the same chrome (the
@@ -38,8 +39,17 @@ export function PortalShell({
           <BrandLockup href="/" />
         </div>
         <MemberRailNav isAdmin={isAdmin} />
+        {/* Sign out on every page, so a slow /me never blocks logout. */}
+        <form action={signOutAction} className="mt-auto px-2 pt-4">
+          <button
+            type="submit"
+            className="inline-flex min-h-tap items-center text-sm font-semibold text-ink-secondary underline-offset-4 hover:text-ink hover:underline"
+          >
+            Sign out
+          </button>
+        </form>
         {process.env.NODE_ENV !== "production" ? (
-          <p className="ui-internal-scaffold mt-auto border-t border-border px-2 pt-2.5 text-[0.6875rem] text-ink-muted">
+          <p className="ui-internal-scaffold border-t border-border px-2 pt-2.5 text-[0.6875rem] text-ink-muted">
             Member navigation review
             <br />
             Home · People · Post · Me
@@ -64,6 +74,15 @@ export function PortalShell({
             <Suspense fallback={<NotificationMenuPending />}>
               <NotificationMenuLoader viewer={viewer} />
             </Suspense>
+            {/* Narrow screens have no rail; sign out lives in the header. */}
+            <form action={signOutAction} className="lg:hidden">
+              <button
+                type="submit"
+                className="inline-flex min-h-tap items-center rounded-control px-2 text-sm font-semibold text-ink-secondary hover:text-ink"
+              >
+                Sign out
+              </button>
+            </form>
           </div>
         </CollapsibleMobileHeader>
 

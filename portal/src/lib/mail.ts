@@ -34,6 +34,9 @@ export async function sendMail(mail: Mail): Promise<{ delivered: boolean }> {
         ...(mail.idempotencyKey ? { "Idempotency-Key": mail.idempotencyKey } : {}),
       },
       body: JSON.stringify({ from, to: mail.to, subject: mail.subject, text: mail.text }),
+      // A hung send must not hold the outbox row lock; on timeout the catch
+      // below reports not delivered and the 15-minute job retries (same key).
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) {
       console.error(`[mail] send failed: ${res.status} ${await res.text()}`);
