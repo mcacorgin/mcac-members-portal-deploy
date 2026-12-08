@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { MEMBERSHIP_FEE_LABEL, PAYMENT_DETAILS } from "@/lib/membership-fee";
 import { and, asc, eq, isNull, lt } from "drizzle-orm";
-import { db, tables } from "@/db";
+import { db, tables, type DbOrTx } from "@/db";
 import { sendMail } from "@/lib/mail";
 import { hasAdminRole } from "@/lib/authz";
 import {
@@ -38,14 +38,18 @@ export function outboxIdempotencyKey(
 
 type OutboxRow = typeof tables.outboxEvents.$inferSelect;
 
+// Pass the delivery transaction: a nested read on the global pool while the
+// transaction holds a connection can stall once every pooled connection is
+// held that way (overlapping after() deliveries).
 export async function buildOutboxEmails(
   row: OutboxRow,
+  dbOrTx: DbOrTx = db,
 ): Promise<{ to: string; subject: string; text: string }[]> {
   const p = row.payload as Record<string, unknown>;
   const base = process.env.AUTH_URL ?? "http://localhost:3000";
 
   const userEmail = async (id: string) => {
-    const u = await db.query.users.findFirst({
+    const u = await dbOrTx.query.users.findFirst({
       where: eq(tables.users.id, id),
       columns: {
         email: true,
@@ -128,9 +132,9 @@ An MCAC administrator confirms your payment and opens your member access.
       // closed without an email, so switching off cancels queued reminders),
       // or if the applicant has since resubmitted, been decided, or been sent
       // back again (a newer send-back has its own reminder).
-      if (!(await getConfig("applications.needsChangesReminderEnabled")))
+      if (!(await getConfig("applications.needsChangesReminderEnabled", dbOrTx)))
         return [];
-      const u = await db.query.users.findFirst({
+      const u = await dbOrTx.query.users.findFirst({
         where: eq(tables.users.id, String(p.userId)),
         columns: {
           email: true,
@@ -312,7 +316,7 @@ export async function processOutboxEvent(
     if (!row) return { processed: 0, failed: 0 };
 
     try {
-      const mails = await buildOutboxEmails(row);
+      const mails = await buildOutboxEmails(row, tx);
       for (const mail of mails) {
         const result = await sendMail({
           ...mail,
