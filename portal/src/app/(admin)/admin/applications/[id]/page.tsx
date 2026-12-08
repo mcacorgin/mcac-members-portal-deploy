@@ -22,6 +22,8 @@ import { ProfileForm } from "./profile-form";
 import { SectionOverrides } from "./section-overrides";
 
 export const metadata = { title: "Application review - MCAC Members Portal" };
+// A stuck page or action fails at 60 s instead of the 300 s platform limit.
+export const maxDuration = 60;
 
 const BADGE: Record<string, Status> = {
   pending: "pending",
