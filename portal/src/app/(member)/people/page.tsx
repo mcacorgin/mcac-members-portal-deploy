@@ -350,8 +350,11 @@ export default async function PeoplePage({
                   key={member.id}
                   className="border-t border-border first:border-t-0"
                 >
+                  {/* No prefetch: a long list fired dozens of profile
+                      requests at once and used up the database sessions. */}
                   <Link
                     href={`/people/${member.id}`}
+                    prefetch={false}
                     className="ui-member-result flex min-h-tap items-center gap-3 px-3.5 py-3 hover:bg-surface-subtle focus-visible:outline-offset-[-2px]"
                   >
                     {/* Tracker row 59: bigger photos in the People list,

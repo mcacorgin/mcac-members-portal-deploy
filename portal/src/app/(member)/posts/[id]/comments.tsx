@@ -88,6 +88,7 @@ function CommentBody({ comment }: { comment: CommentNode }) {
             <Link
               key={`${member.id}-${tokenIndex}-${index}`}
               href={`/people/${member.id}`}
+              prefetch={false}
               className="rounded-control font-medium text-navy-text hover:underline"
             >
               {part}
@@ -401,6 +402,7 @@ function CommentItem({
           {comment.author ? (
             <Link
               href={`/people/${comment.author.id}`}
+              prefetch={false}
               aria-label={`View ${comment.author.name}'s member profile`}
               className="rounded-avatar"
             >
@@ -416,6 +418,7 @@ function CommentItem({
               {comment.author ? (
                 <Link
                   href={`/people/${comment.author.id}`}
+                  prefetch={false}
                   className="rounded-control text-sm font-semibold text-ink hover:text-navy-text hover:underline"
                 >
                   {comment.author.name}

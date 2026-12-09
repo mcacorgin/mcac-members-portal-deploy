@@ -61,6 +61,7 @@ export function FeedCard({ item }: FeedCardProps) {
       <h2 className="text-base font-semibold leading-snug">
         <Link
           href={`/posts/${item.id}`}
+          prefetch={false}
           className="text-ink hover:text-navy-text hover:underline active:text-navy-text active:underline"
         >
           {item.title}
@@ -73,6 +74,7 @@ export function FeedCard({ item }: FeedCardProps) {
       <div className="flex items-center gap-2.5 text-sm text-ink-secondary">
         <Link
           href={`/people/${item.author.id}`}
+          prefetch={false}
           aria-hidden="true"
           tabIndex={-1}
           className="flex-none rounded-avatar"
@@ -82,6 +84,7 @@ export function FeedCard({ item }: FeedCardProps) {
         <span className="min-w-0">
           <Link
             href={`/people/${item.author.id}`}
+            prefetch={false}
             className="block truncate font-medium text-ink hover:text-navy-text hover:underline active:text-navy-text active:underline"
           >
             {item.author.name}
@@ -108,6 +111,7 @@ export function FeedCard({ item }: FeedCardProps) {
         <span className="flex flex-wrap items-center gap-x-4">
           <Link
             href={`/posts/${item.id}`}
+            prefetch={false}
             className="inline-flex min-h-tap items-center text-sm text-ink-secondary hover:text-navy-text hover:underline active:text-navy-text active:underline"
           >
             {item.commentCount === 1
@@ -121,6 +125,7 @@ export function FeedCard({ item }: FeedCardProps) {
           {upcomingEvent ? (
             <Link
               href={`/posts/${item.id}#add-to-calendar`}
+              prefetch={false}
               className="inline-flex min-h-tap items-center gap-1.5 text-sm text-ink-secondary hover:text-navy-text hover:underline active:text-navy-text active:underline"
             >
               <CalendarPlusIcon size={16} aria-hidden="true" />
