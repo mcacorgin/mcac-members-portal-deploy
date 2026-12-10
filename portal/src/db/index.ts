@@ -17,15 +17,19 @@ const globalForDb = globalThis as unknown as {
 // notice; a query on a dead socket waited until the 300 s platform limit.
 // Close idle sockets, recycle old ones, and give up fast on a bad connect.
 //
-// max 4: production connects through Supabase's pooler in session mode, where
-// each open connection holds one of the pool's 15 database sessions (the
-// default pool size on this compute tier). Four per server instance lets
-// three instances (normal traffic plus a deploy overlap) use 12 and leaves
-// room for a cron run or a fourth, briefly overlapping instance.
+// max 2: production connects through Supabase's pooler in session mode, where
+// each open connection holds one of the pool's database sessions, and Vercel
+// starts more instances as traffic grows. Two per instance doubles how many
+// instances fit; session mode passes pipelined queries through, so a page's
+// parallel reads still run. Transaction mode with a small max_pipeline is not
+// an option: postgres.js begin() fails with UNSAFE_TRANSACTION when it lands on
+// a connection whose pipeline is full (and supabase/supavisor#1239 still hangs).
+// Every db.transaction callback queries through its tx, never this pool, so
+// two connections cannot starve a transaction.
 const client =
   globalForDb.pgClient ??
   postgres(connectionString, {
-    max: 4,
+    max: 2,
     idle_timeout: 20,
     max_lifetime: 60 * 5,
     connect_timeout: 10,
