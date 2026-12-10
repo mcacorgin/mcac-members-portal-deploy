@@ -372,18 +372,24 @@ async function freshViewer(
   userId: string,
   issuedAt?: number,
 ): Promise<Viewer | null> {
-  const row = await db.query.users.findFirst({
-    where: eq(tables.users.id, userId),
-    columns: {
-      id: true,
-      name: true,
-      email: true,
-      image: true,
-      role: true,
-      status: true,
-      credentialsChangedAt: true,
-    },
-  });
+  // One query for the user row and the profile fields the shell's profile
+  // prompt needs, so every member page pays one round trip, not two.
+  const [row] = await db
+    .select({
+      id: tables.users.id,
+      name: tables.users.name,
+      email: tables.users.email,
+      image: tables.users.image,
+      role: tables.users.role,
+      status: tables.users.status,
+      credentialsChangedAt: tables.users.credentialsChangedAt,
+      profession: tables.profiles.profession,
+      bio: tables.profiles.bio,
+    })
+    .from(tables.users)
+    .leftJoin(tables.profiles, eq(tables.profiles.userId, tables.users.id))
+    .where(eq(tables.users.id, userId))
+    .limit(1);
   if (
     row?.credentialsChangedAt &&
     typeof issuedAt === "number" &&
@@ -400,6 +406,7 @@ async function freshViewer(
     image: row.image,
     role: row.role,
     status: row.status,
+    profileComplete: Boolean(row.profession?.trim() && row.bio?.trim()),
   };
 }
 

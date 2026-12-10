@@ -1,7 +1,7 @@
 import { db, tables, type DbOrTx } from "@/db";
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import { cache } from "react";
-import { getConfig, type ConfigKey } from "@/lib/config";
+import { getConfig, storedConfigRows, type ConfigKey } from "@/lib/config";
 import type { ErrorCode } from "@/lib/contracts/result";
 import { POST_TYPE_NAMES, type PostTypeName } from "@/lib/posts/types";
 
@@ -23,6 +23,10 @@ export type Viewer = {
     | "needs_changes"
     | "suspended"
     | "awaiting_payment";
+  /** False when the member's profile lacks a profession or a summary. Set
+   * only by the session lookup in lib/auth.ts, which reads it in the same
+   * query as the user row; the shell shows the profile prompt from it. */
+  profileComplete?: boolean;
 };
 
 /**
@@ -192,12 +196,10 @@ export async function enabledSections(
 }
 
 const cachedEnabledSections = cache(async (userId: string): Promise<PostTypeName[]> => {
-  const keys = POST_TYPE_NAMES.map((section) => `sections.${section}`);
-  const [configRows, overrideRows] = await Promise.all([
-    db
-      .select({ key: tables.appConfig.key, value: tables.appConfig.value })
-      .from(tables.appConfig)
-      .where(inArray(tables.appConfig.key, keys)),
+  // Config comes from the per-render read shared with getConfig, so a page
+  // that also needs other keys reads app_config once.
+  const [global, overrideRows] = await Promise.all([
+    storedConfigRows(),
     db
       .select({
         section: tables.memberSectionOverrides.section,
@@ -207,7 +209,6 @@ const cachedEnabledSections = cache(async (userId: string): Promise<PostTypeName
       .where(eq(tables.memberSectionOverrides.userId, userId)),
   ]);
 
-  const global = new Map(configRows.map((row) => [row.key, row.value]));
   const overrides = new Map(
     overrideRows.map((row) => [row.section, row.enabled]),
   );

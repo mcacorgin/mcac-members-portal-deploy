@@ -1,5 +1,6 @@
 import { db, tables, type DbOrTx } from "@/db";
 import { eq, inArray } from "drizzle-orm";
+import { cache } from "react";
 import { z } from "zod";
 
 // Late-binding config registry (BUILD-PLAN.md). Every pending client decision
@@ -34,38 +35,63 @@ const registry = {
 export type ConfigKey = keyof typeof registry;
 export type ConfigValue<K extends ConfigKey> = z.infer<(typeof registry)[K]>;
 
+/**
+ * Every stored config row, read once per render. A page asks for several
+ * keys (section toggles, expiry days), and the table holds one row per key,
+ * so one query for all of them beats one query per key. React's cache lasts
+ * one server render only: nothing is shared across requests or members, and
+ * a change shows on the next request. Outside a render (server actions,
+ * route handlers, scripts) it does not memoize, so each call reads fresh.
+ */
+export const storedConfigRows = cache(async () => {
+  const rows = await db
+    .select({ key: tables.appConfig.key, value: tables.appConfig.value })
+    .from(tables.appConfig);
+  return new Map<string, unknown>(rows.map((row) => [row.key, row.value]));
+});
+
+function parseConfig<K extends ConfigKey>(
+  key: K,
+  stored: unknown,
+): ConfigValue<K> {
+  const schema = registry[key];
+  const parsed = schema.safeParse(stored);
+  return (
+    parsed.success ? parsed.data : schema.parse(undefined)
+  ) as ConfigValue<K>;
+}
+
 export async function getConfig<K extends ConfigKey>(
   key: K,
   dbOrTx: DbOrTx = db,
 ): Promise<ConfigValue<K>> {
-  const schema = registry[key];
+  // A transaction must see its own writes and locks: read through it.
+  if (dbOrTx === db) return parseConfig(key, (await storedConfigRows()).get(key));
   const [row] = await dbOrTx
     .select()
     .from(tables.appConfig)
     .where(eq(tables.appConfig.key, key))
     .limit(1);
-  if (!row) return schema.parse(undefined) as ConfigValue<K>;
-  const parsed = schema.safeParse(row.value);
-  return (
-    parsed.success ? parsed.data : schema.parse(undefined)
-  ) as ConfigValue<K>;
+  return parseConfig(key, row?.value);
 }
 
 export async function getConfigs<const K extends readonly ConfigKey[]>(
   keys: K,
   dbOrTx: DbOrTx = db,
 ): Promise<{ [P in K[number]]: ConfigValue<P> }> {
-  const rows = await dbOrTx
-    .select({ key: tables.appConfig.key, value: tables.appConfig.value })
-    .from(tables.appConfig)
-    .where(inArray(tables.appConfig.key, [...keys]));
-  const stored = new Map(rows.map((row) => [row.key, row.value]));
+  const stored =
+    dbOrTx === db
+      ? await storedConfigRows()
+      : new Map<string, unknown>(
+          (
+            await dbOrTx
+              .select({ key: tables.appConfig.key, value: tables.appConfig.value })
+              .from(tables.appConfig)
+              .where(inArray(tables.appConfig.key, [...keys]))
+          ).map((row) => [row.key, row.value]),
+        );
   const values: Partial<Record<ConfigKey, unknown>> = {};
-  for (const key of keys) {
-    const schema = registry[key];
-    const parsed = schema.safeParse(stored.get(key));
-    values[key] = parsed.success ? parsed.data : schema.parse(undefined);
-  }
+  for (const key of keys) values[key] = parseConfig(key, stored.get(key));
   return values as { [P in K[number]]: ConfigValue<P> };
 }
 

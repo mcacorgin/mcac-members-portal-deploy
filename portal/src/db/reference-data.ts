@@ -1,5 +1,12 @@
 export const EXPERTISE_TAGS = [
   "Chartered Accountancy",
+  // Professional qualifications (client request, 9 Dec 2026). Production gets
+  // them from drizzle/0017_add_professional_qualification_tags.sql.
+  "CMA (Cost & Management Accountant)",
+  "ACCA",
+  "US CPA",
+  "CIMA",
+  "CFA",
   "Audit — Statutory & Internal",
   "Direct & International Tax",
   "GST & Indirect Tax",

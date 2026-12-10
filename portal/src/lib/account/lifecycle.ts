@@ -11,6 +11,7 @@ import {
   type OutboxDeliveryScheduler,
   type OutboxEventName,
 } from "@/lib/outbox";
+import { directoryFiltersChanged } from "@/lib/directory/filter-cache";
 import { recordAudit } from "@/lib/audit";
 import { assignMemberNumber } from "@/lib/account/member-number";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
@@ -208,6 +209,9 @@ export async function transitionAccount(
     );
   }
 
+  // Approval status decides who feeds the People filter lists. Clear before
+  // anything else that could throw.
+  directoryFiltersChanged();
   scheduleDelivery?.(eventIds);
 
   return ok({ status: to });

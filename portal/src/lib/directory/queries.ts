@@ -1,5 +1,6 @@
 import { formatMemberNumber } from "@/lib/account/member-number-format";
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db, tables } from "@/db";
 import {
@@ -23,6 +24,10 @@ import {
 } from "./profession-filter";
 import { expandQuery, SYNONYMS } from "./synonyms";
 import { parseQuery } from "./parse-query";
+import {
+  DIRECTORY_FILTERS_REVALIDATE_SECONDS,
+  DIRECTORY_FILTERS_TAG,
+} from "./filter-cache";
 
 // Directory reads (MEMB-01/02, PEOPLE-01/02). Contact values NEVER leave this
 // module unprojected: list rows carry no contact fields at all; profiles go
@@ -200,16 +205,66 @@ function buildProfessionCondition(filter: string): SQL {
   )!;
 }
 
-/** Folded cities of approved members. Cached per request: the people page
- * needs them for both the city filter and reading a city out of the query. */
-const getApprovedCities = cache(async (): Promise<DirectoryCity[]> => {
-  const rows = await db
-    .selectDistinct({ city: tables.profiles.city })
-    .from(tables.profiles)
-    .innerJoin(tables.users, eq(tables.users.id, tables.profiles.userId))
-    .where(eq(tables.users.status, "approved"));
-  return groupCities(rows.map((r) => r.city));
-});
+/**
+ * The People filter lists, built from approved members only, shared across
+ * requests (see filter-cache.ts for what clears them). Holds no contact
+ * value and nothing that differs by viewer: callers check access first.
+ * One distinct-profession read feeds both profession lists.
+ */
+async function loadDirectoryFilterData() {
+  const approved = eq(tables.users.status, "approved");
+  const [cityRows, professionRows, tagLabelRows, tags] = await Promise.all([
+    db
+      .selectDistinct({ city: tables.profiles.city })
+      .from(tables.profiles)
+      .innerJoin(tables.users, eq(tables.users.id, tables.profiles.userId))
+      .where(approved),
+    db
+      .selectDistinct({ profession: tables.profiles.profession })
+      .from(tables.profiles)
+      .innerJoin(tables.users, eq(tables.users.id, tables.profiles.userId))
+      .where(approved),
+    db
+      .selectDistinct({ label: tables.expertiseTags.label })
+      .from(tables.memberTags)
+      .innerJoin(
+        tables.expertiseTags,
+        eq(tables.expertiseTags.id, tables.memberTags.tagId),
+      )
+      .innerJoin(tables.users, eq(tables.users.id, tables.memberTags.userId))
+      .where(approved),
+    db
+      .select({ id: tables.expertiseTags.id, label: tables.expertiseTags.label })
+      .from(tables.expertiseTags)
+      .orderBy(asc(tables.expertiseTags.label)),
+  ]);
+  const professions = professionRows.map((r) => r.profession);
+  return {
+    cities: groupCities(cityRows.map((r) => r.city)),
+    professions: groupProfessions(professions),
+    professionFilterOptions: buildProfessionFilterOptions(
+      tagLabelRows.map((r) => r.label),
+      professions,
+    ),
+    tags,
+  };
+}
+
+// Production builds only. The e2e suite runs `next dev` and writes profiles
+// straight to the database, then expects the lists to follow at once.
+const directoryFilterData =
+  process.env.NODE_ENV === "production"
+    ? unstable_cache(loadDirectoryFilterData, ["directory-filter-data-v1"], {
+        revalidate: DIRECTORY_FILTERS_REVALIDATE_SECONDS,
+        tags: [DIRECTORY_FILTERS_TAG],
+      })
+    : loadDirectoryFilterData;
+
+/** Folded cities of approved members: the city filter, and reading a city
+ * out of a search query. */
+const getApprovedCities = cache(
+  async (): Promise<DirectoryCity[]> => (await directoryFilterData()).cities,
+);
 
 export async function searchMembers(
   viewer: Viewer | null,
@@ -553,41 +608,7 @@ export async function getMemberProfile(
  * nothing more sensitive than the set of profession labels already on file.
  */
 export async function getKnownProfessions(): Promise<DirectoryProfession[]> {
-  const rows = await db
-    .selectDistinct({ profession: tables.profiles.profession })
-    .from(tables.profiles)
-    .innerJoin(tables.users, eq(tables.users.id, tables.profiles.userId))
-    .where(eq(tables.users.status, "approved"));
-  return groupProfessions(rows.map((r) => r.profession));
-}
-
-/**
- * Options for the PEOPLE-01 profession filter: the professional-role tags
- * approved members hold, plus the professions they typed. Built only from
- * real members, so no option comes back empty. The profile forms keep using
- * getKnownProfessions, which suggests typed professions only.
- */
-async function getProfessionFilterOptions(): Promise<DirectoryProfession[]> {
-  const [tagRows, professionRows] = await Promise.all([
-    db
-      .selectDistinct({ label: tables.expertiseTags.label })
-      .from(tables.memberTags)
-      .innerJoin(
-        tables.expertiseTags,
-        eq(tables.expertiseTags.id, tables.memberTags.tagId),
-      )
-      .innerJoin(tables.users, eq(tables.users.id, tables.memberTags.userId))
-      .where(eq(tables.users.status, "approved")),
-    db
-      .selectDistinct({ profession: tables.profiles.profession })
-      .from(tables.profiles)
-      .innerJoin(tables.users, eq(tables.users.id, tables.profiles.userId))
-      .where(eq(tables.users.status, "approved")),
-  ]);
-  return buildProfessionFilterOptions(
-    tagRows.map((r) => r.label),
-    professionRows.map((r) => r.profession),
-  );
+  return (await directoryFilterData()).professions;
 }
 
 /** Distinct cities, professions, and all expertise tags, for the PEOPLE-01 filters. */
@@ -603,15 +624,7 @@ export async function getDirectoryFilters(viewer: Viewer | null): Promise<
 > {
   const denied = memberAccessError(viewer);
   if (denied) return err(denied, "Member access is required.");
-  const [cities, professions, professionFilterOptions, tags] =
-    await Promise.all([
-      getApprovedCities(),
-      getKnownProfessions(),
-      getProfessionFilterOptions(),
-      db
-        .select({ id: tables.expertiseTags.id, label: tables.expertiseTags.label })
-        .from(tables.expertiseTags)
-        .orderBy(asc(tables.expertiseTags.label)),
-    ]);
+  const { cities, professions, professionFilterOptions, tags } =
+    await directoryFilterData();
   return ok({ cities, professions, professionFilterOptions, tags });
 }

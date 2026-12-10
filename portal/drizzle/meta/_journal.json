@@ -120,6 +120,13 @@
       "when": 1792713600000,
       "tag": "0016_add_awaiting_payment",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796774400000,
+      "tag": "0017_add_professional_qualification_tags",
+      "breakpoints": true
     }
   ]
 }

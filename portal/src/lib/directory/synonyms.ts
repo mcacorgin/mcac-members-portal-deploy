@@ -36,7 +36,51 @@ export const SYNONYMS: Record<string, string[]> = {
   "iso": ["certification"],
   "ai": ["automation"],
   "wealth": ["portfolio", "investment advisory"],
-  "cfa": ["wealth management", "portfolio"],
+  "cfa": ["chartered financial analyst", "wealth management", "portfolio"],
+  "chartered financial analyst": ["cfa"],
+  // Professional qualifications (client request, 9 Dec 2026). The short form
+  // finds the full name and the full name finds the short form, so a member
+  // whose job title says "Cost Accountant" shows up under the CMA tag. A
+  // trigger matches whole words only, so the plural names of the two
+  // institutes need their own entries.
+  // shortcut: a short form of three or four letters matches inside a longer
+  // word ("acca" in "baccalaureate"), as every term over two letters does;
+  // match these as whole words if a member reports a wrong result.
+  "cma": [
+    "cost accountant",
+    "cost & management accountant",
+    "cost and management accountant",
+    "icwa",
+  ],
+  "cost accountant": [
+    "cma",
+    "cost & management accountant",
+    "cost and management accountant",
+  ],
+  "cost & management accountant": [
+    "cma",
+    "cost accountant",
+    "cost and management accountant",
+  ],
+  "cost and management accountant": [
+    "cma",
+    "cost accountant",
+    "cost & management accountant",
+  ],
+  "icwa": ["cma", "cost accountant"],
+  "acca": ["chartered certified accountant"],
+  "chartered certified accountant": ["acca"],
+  "association of chartered certified accountants": ["acca"],
+  "cpa": ["certified public accountant"],
+  // The tag reads "US CPA"; a member's own title usually says just "CPA".
+  "us cpa": ["cpa"],
+  "certified public accountant": ["cpa"],
+  "cima": [
+    "chartered institute of management accountants",
+    "chartered management accountant",
+  ],
+  "chartered institute of management accountants": ["cima"],
+  "chartered management accountant": ["cima"],
   "msme": ["sme", "business advisory"],
   "sme": ["msme", "business advisory"],
   "erp": ["business analysis", "it advisory"],

@@ -23,30 +23,49 @@ export async function listNotifications(
   const page = Math.max(1, input.page ?? 1);
   const pageSize = Math.min(50, Math.max(1, input.pageSize ?? 20));
 
-  const [rows, [{ unread }]] = await Promise.all([
-    db.query.notifications.findMany({
-      where: eq(tables.notifications.userId, viewer!.id),
-      // The bell tray asks for unread rows first, so an unread row older
-      // than newer read ones still reaches the tray and can be cleared.
-      orderBy: input.unreadFirst
+  // Rows and the unread count in one query: the count rides along as a
+  // subquery column, so a page costs one round trip instead of two.
+  const unreadOf = (userId: string) =>
+    and(
+      eq(tables.notifications.userId, userId),
+      isNull(tables.notifications.readAt),
+    );
+  const rows = await db
+    .select({
+      id: tables.notifications.id,
+      type: tables.notifications.type,
+      payload: tables.notifications.payload,
+      readAt: tables.notifications.readAt,
+      createdAt: tables.notifications.createdAt,
+      unread: sql<number>`(select count(*)::int from ${tables.notifications} where ${unreadOf(viewer!.id)})`,
+    })
+    .from(tables.notifications)
+    .where(eq(tables.notifications.userId, viewer!.id))
+    // The bell tray asks for unread rows first, so an unread row older
+    // than newer read ones still reaches the tray and can be cleared.
+    .orderBy(
+      ...(input.unreadFirst
         ? [
             sql`(${tables.notifications.readAt} is null) desc`,
             desc(tables.notifications.createdAt),
           ]
-        : desc(tables.notifications.createdAt),
-      limit: pageSize,
-      offset: (page - 1) * pageSize,
-    }),
-    db
-      .select({ unread: sql<number>`count(*)::int` })
-      .from(tables.notifications)
-      .where(
-        and(
-          eq(tables.notifications.userId, viewer!.id),
-          isNull(tables.notifications.readAt),
-        ),
-      ),
-  ]);
+        : [desc(tables.notifications.createdAt)]),
+    )
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
+
+  // No rows on page 1 means no notifications at all, so nothing is unread.
+  // A page past the end has no row to carry the count: ask for it alone.
+  const unread =
+    rows[0]?.unread ??
+    (page === 1
+      ? 0
+      : (
+          await db
+            .select({ unread: sql<number>`count(*)::int` })
+            .from(tables.notifications)
+            .where(unreadOf(viewer!.id))
+        )[0].unread);
 
   return ok({
     rows: rows.map((r) => ({
