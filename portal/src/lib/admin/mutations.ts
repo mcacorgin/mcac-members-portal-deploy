@@ -18,6 +18,7 @@ import {
   type ConfigKey,
   type ConfigValue,
 } from "@/lib/config";
+import { directoryFiltersChanged } from "@/lib/directory/filter-cache";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
 import { E164_PATTERN } from "@/lib/phone";
 
@@ -159,6 +160,8 @@ export async function adminUpdateMemberProfile(
         .insert(tables.memberTags)
         .values(parsed.data.tagIds.map((tagId) => ({ userId, tagId })));
   });
+  // Clear right after commit, before the audit write that could still throw.
+  directoryFiltersChanged();
 
   await recordAudit({
     actorId: admin!.id,
@@ -353,6 +356,7 @@ export async function adminCreateExpertiseTag(
     .onConflictDoNothing()
     .returning();
   if (!row) return err("conflict", "That tag already exists.");
+  directoryFiltersChanged();
   await recordAudit({
     actorId: admin!.id,
     action: "tag.create",

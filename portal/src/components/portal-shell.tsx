@@ -9,8 +9,6 @@ import {
   NOTIFICATION_TRAY_MAX,
 } from "@/lib/notifications/queries";
 import type { Viewer } from "@/lib/authz";
-import { db, tables } from "@/db";
-import { eq } from "drizzle-orm";
 import { ProfilePromptBanner } from "@/components/profile-prompt-banner";
 import { signOutAction } from "@/app/(auth)/actions";
 
@@ -90,10 +88,13 @@ export function PortalShell({
           id="main"
           className="w-full flex-1 px-4 pt-6 pb-10 lg:px-9 lg:pb-14"
         >
-          {!isAdmin && viewer.status === "approved" ? (
-            <Suspense fallback={null}>
-              <ProfilePromptLoader userId={viewer.id} />
-            </Suspense>
+          {/* Banner, not a gate: members missing a profession or a summary
+              get a dismissible nudge to /me/edit. The session lookup reads
+              the two fields with the user row, so this costs no query. */}
+          {!isAdmin &&
+          viewer.status === "approved" &&
+          viewer.profileComplete === false ? (
+            <ProfilePromptBanner />
           ) : null}
           {children}
         </main>
@@ -106,8 +107,8 @@ export function PortalShell({
 
 // The tray shows at least five rows, and one per unread notification up to
 // the cap, so up to 20 unread all fit. Unread rows come first, newest first,
-// then the latest read ones. Rows and count come back in one round trip:
-// fetch the cap, then trim to what the count asks for.
+// then the latest read ones. Rows and count come back in one query: fetch
+// the cap, then trim to what the count asks for.
 async function NotificationMenuLoader({ viewer }: { viewer: Viewer }) {
   const notifications = await listNotifications(viewer, {
     pageSize: NOTIFICATION_TRAY_MAX,
@@ -123,17 +124,6 @@ async function NotificationMenuLoader({ viewer }: { viewer: Viewer }) {
       unread={preview.unread}
     />
   );
-}
-
-// Banner, not a gate: members missing a profession or a summary get a
-// dismissible nudge to /me/edit.
-async function ProfilePromptLoader({ userId }: { userId: string }) {
-  const profile = await db.query.profiles.findFirst({
-    where: eq(tables.profiles.userId, userId),
-    columns: { profession: true, bio: true },
-  });
-  if (profile && profile.profession.trim() && profile.bio.trim()) return null;
-  return <ProfilePromptBanner />;
 }
 
 function NotificationMenuPending() {

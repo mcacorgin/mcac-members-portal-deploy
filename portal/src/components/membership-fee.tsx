@@ -1,4 +1,8 @@
-import { MEMBERSHIP_FEE_LABEL, PAYMENT_DETAILS } from "@/lib/membership-fee";
+import {
+  MEMBERSHIP_FEE_LABEL,
+  PAYMENT_DETAILS,
+  PAYMENT_PROOF_CONTACT,
+} from "@/lib/membership-fee";
 
 const STEPS = [
   "Fill in the application form.",
@@ -88,6 +92,26 @@ export function PaymentDetails() {
           MCAC sends the UPI QR code and bank details on WhatsApp.
         </p>
       )}
+      <p className="mt-3 text-sm text-ink-secondary">
+        After you pay, send the payment screenshot to{" "}
+        {PAYMENT_PROOF_CONTACT.name} on WhatsApp (
+        <a
+          href={`https://wa.me/91${PAYMENT_PROOF_CONTACT.whatsapp}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-navy-text underline"
+        >
+          {PAYMENT_PROOF_CONTACT.whatsapp}
+        </a>
+        ) or by email (
+        <a
+          href={`mailto:${PAYMENT_PROOF_CONTACT.email}`}
+          className="font-medium text-navy-text underline wrap-anywhere"
+        >
+          {PAYMENT_PROOF_CONTACT.email}
+        </a>
+        ). You then get an email that confirms your access to the portal.
+      </p>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { db, tables } from "@/db";
 import { StatusBadge, Tag } from "@/components/ui";
 import type { Viewer } from "@/lib/authz";
@@ -13,14 +13,22 @@ import { RemovePostForm } from "./remove-post-form";
 export async function ModerationSection({ admin }: { admin: Viewer }) {
   if (adminAccessError(admin)) return null;
 
-  const posts = await db.query.posts.findMany({
-    orderBy: desc(tables.posts.createdAt),
-    limit: 10,
-  });
-  const authors = await db.query.users.findMany({
-    columns: { id: true, name: true },
-  });
-  const nameById = new Map(authors.map((a) => [a.id, a.name]));
+  // One query: the ten posts with their authors' names, not a second read
+  // of every user row.
+  const posts = await db
+    .select({
+      id: tables.posts.id,
+      type: tables.posts.type,
+      title: tables.posts.title,
+      status: tables.posts.status,
+      removedReason: tables.posts.removedReason,
+      createdAt: tables.posts.createdAt,
+      authorName: tables.users.name,
+    })
+    .from(tables.posts)
+    .leftJoin(tables.users, eq(tables.users.id, tables.posts.authorId))
+    .orderBy(desc(tables.posts.createdAt))
+    .limit(10);
 
   return (
     <section aria-labelledby="moderation-title" className="mt-6">
@@ -51,7 +59,7 @@ export async function ModerationSection({ admin }: { admin: Viewer }) {
                 </StatusBadge>
               </div>
               <p className="mt-1 text-[0.8125rem] text-ink-secondary">
-                {nameById.get(post.authorId) ?? "Unknown member"} ·{" "}
+                {post.authorName ?? "Unknown member"} ·{" "}
                 {formatDate(post.createdAt)}
               </p>
               {post.status === "removed" ? (

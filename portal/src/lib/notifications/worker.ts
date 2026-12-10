@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { MEMBERSHIP_FEE_LABEL, PAYMENT_DETAILS } from "@/lib/membership-fee";
+import {
+  MEMBERSHIP_FEE_LABEL,
+  PAYMENT_DETAILS,
+  PAYMENT_PROOF_CONTACT,
+} from "@/lib/membership-fee";
 import { and, asc, eq, isNull, lt } from "drizzle-orm";
 import { db, tables, type DbOrTx } from "@/db";
 import { sendMail } from "@/lib/mail";
@@ -86,7 +90,10 @@ Account type: ${PAYMENT_DETAILS.accountType}
 Account number: ${PAYMENT_DETAILS.accountNumber}
 IFSC: ${PAYMENT_DETAILS.ifsc}
 Branch: ${PAYMENT_DETAILS.branch}
+UPI ID: ${PAYMENT_DETAILS.upiId}
 ${qrLink}
+After you pay, send the payment screenshot to ${PAYMENT_PROOF_CONTACT.name} on WhatsApp (${PAYMENT_PROOF_CONTACT.whatsapp}) or by email (${PAYMENT_PROOF_CONTACT.email}).
+
 An MCAC administrator confirms your payment and opens your member access.
 `,
         },

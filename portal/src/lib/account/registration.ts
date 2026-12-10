@@ -13,6 +13,7 @@ import {
 import type { Viewer } from "@/lib/authz";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
 import { E164_PATTERN } from "@/lib/phone";
+import { directoryFiltersChanged } from "@/lib/directory/filter-cache";
 
 // Registration, consent, visibility, application evidence, and credential
 // recovery (AUTH-01..03, AUTH-05/07/08). Orchestrator-owned: UI lanes call
@@ -550,6 +551,9 @@ export async function submitApplicationEvidence(
         tx,
       );
   });
+  // Every save, whatever status the viewer had when it started: an approval
+  // can land while the save runs.
+  directoryFiltersChanged();
   scheduleDelivery?.(eventIds);
   return ok({ resubmitted });
 }
