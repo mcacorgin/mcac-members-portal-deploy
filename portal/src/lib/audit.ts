@@ -2,6 +2,9 @@ import { db, tables, type DbOrTx } from "@/db";
 
 // Admin/audit trail helper (orchestrator-owned). Record every privileged
 // transition: account status changes, moderation, policy/config edits, exports.
+// Also a member's own profile edits (member.profile_update; detail names the
+// changed fields and tag ids, never field values: see
+// lib/account/profile-audit.ts).
 
 export async function recordAudit(
   entry: {
