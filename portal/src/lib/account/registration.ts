@@ -14,6 +14,7 @@ import type { Viewer } from "@/lib/authz";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
 import { E164_PATTERN } from "@/lib/phone";
 import { directoryFiltersChanged } from "@/lib/directory/filter-cache";
+import { profileChangeDetail } from "./profile-audit";
 
 // Registration, consent, visibility, application evidence, and credential
 // recovery (AUTH-01..03, AUTH-05/07/08). Orchestrator-owned: UI lanes call
@@ -175,15 +176,55 @@ export async function updateContactVisibility(
   const parsed = visibilitySchema.safeParse(input);
   if (!parsed.success)
     return err("validation", "Choose a visibility for each field.");
-  await db
-    .update(tables.profiles)
-    .set({
-      phoneVisibility: parsed.data.phone,
-      emailVisibility: parsed.data.email,
-      linkedinVisibility: parsed.data.linkedin,
-      contactChoicesAt: new Date(),
-    })
-    .where(eq(tables.profiles.userId, viewer.id));
+  const next = {
+    phoneVisibility: parsed.data.phone,
+    emailVisibility: parsed.data.email,
+    linkedinVisibility: parsed.data.linkedin,
+  };
+  await db.transaction(async (tx) => {
+    // Lock the account row first, as the profile save does, and read the
+    // status under that lock. viewer.status was read before this transaction
+    // began, so an approval can land in between; a status change needs this
+    // same lock, so from here on it waits for this save.
+    const [account] = await tx
+      .select({ status: tables.users.status })
+      .from(tables.users)
+      .where(eq(tables.users.id, viewer.id))
+      .for("no key update");
+    // Then the profile row (the update takes this lock anyway), so the values
+    // read are exactly the ones this save overwrites.
+    const [current] = await tx
+      .select({
+        phoneVisibility: tables.profiles.phoneVisibility,
+        emailVisibility: tables.profiles.emailVisibility,
+        linkedinVisibility: tables.profiles.linkedinVisibility,
+      })
+      .from(tables.profiles)
+      .where(eq(tables.profiles.userId, viewer.id))
+      .for("no key update");
+    await tx
+      .update(tables.profiles)
+      .set({ ...next, contactChoicesAt: new Date() })
+      .where(eq(tables.profiles.userId, viewer.id));
+
+    // An approved member changing who sees their contact details is a
+    // profile edit, so it leaves the same audit row as a profile save. The
+    // registration step (not yet approved) is part of the application and
+    // writes none. Same transaction: the change never lands without its row.
+    if (account?.status !== "approved" || !current) return;
+    const detail = profileChangeDetail(current, next);
+    if (detail)
+      await recordAudit(
+        {
+          actorId: viewer.id,
+          action: "member.profile_update",
+          subjectType: "user",
+          subjectId: viewer.id,
+          detail,
+        },
+        tx,
+      );
+  });
   return ok(undefined);
 }
 
@@ -387,7 +428,6 @@ export async function submitApplicationEvidence(
     });
 
   const resubmitted = viewer.status === "needs_changes";
-  const sortedNewTagIds = [...parsed.data.tagIds].sort();
   const eventIds: number[] = [];
 
   await db.transaction(async (tx) => {
@@ -397,11 +437,17 @@ export async function submitApplicationEvidence(
     // not move that date, since it isn't a new application. Read the
     // pre-write row (name, evidence fields, tags) inside this transaction so
     // the no-op comparison below reflects exactly what is about to be
-    // overwritten.
+    // overwritten. Lock the account row first: the update below takes this
+    // same lock anyway, and holding it before the reads means two saves at
+    // once cannot both compare against the same old row (which would notify
+    // admins twice, or write the same audit row twice). The status read
+    // here is the one the audit decision at the end uses: a status change
+    // needs this same lock, so it cannot land between this read and commit.
     const [currentUser] = await tx
-      .select({ name: tables.users.name })
+      .select({ name: tables.users.name, status: tables.users.status })
       .from(tables.users)
-      .where(eq(tables.users.id, viewer.id));
+      .where(eq(tables.users.id, viewer.id))
+      .for("no key update");
     const [currentProfile] = await tx
       .select({
         city: tables.profiles.city,
@@ -419,7 +465,37 @@ export async function submitApplicationEvidence(
       .select({ tagId: tables.memberTags.tagId })
       .from(tables.memberTags)
       .where(eq(tables.memberTags.userId, viewer.id));
-    const currentTagIds = currentTagRows.map((t) => t.tagId).sort();
+    const currentTagIds = currentTagRows.map((t) => t.tagId);
+
+    // What this save changes (field names and tag ids, no values), or null
+    // when it changes nothing. One comparison with two readers: the no-op
+    // gate just below, and the audit row for an approved member's own edit
+    // at the end of the transaction.
+    // linkedinUrl is undefined when the caller did not send it, and the
+    // helper skips undefined values.
+    const changeDetail = profileChangeDetail(
+      {
+        name: currentUser?.name,
+        city: currentProfile?.city,
+        phone: currentProfile?.phone,
+        company: currentProfile?.company,
+        title: currentProfile?.title,
+        profession: currentProfile?.profession,
+        bio: currentProfile?.bio,
+        linkedinUrl: currentProfile?.linkedinUrl,
+      },
+      {
+        name: parsed.data.name,
+        city: parsed.data.city,
+        phone: parsed.data.phone,
+        company: parsed.data.company,
+        title: parsed.data.title,
+        profession: parsed.data.profession,
+        bio: parsed.data.bio,
+        linkedinUrl: parsed.data.linkedinUrl,
+      },
+      { before: currentTagIds, after: parsed.data.tagIds },
+    );
 
     // Repeat-submit notification spam mitigation (controller decision,
     // 2026-07-30): the evidence page is deliberately re-openable, and
@@ -434,18 +510,7 @@ export async function submitApplicationEvidence(
     // absent value must not count as a change, or every re-save would look
     // like a real edit and re-notify admins.
     const isNoOpResubmit =
-      Boolean(currentProfile?.onboardingCompletedAt) &&
-      currentUser?.name === parsed.data.name &&
-      currentProfile?.city === parsed.data.city &&
-      currentProfile?.phone === parsed.data.phone &&
-      currentProfile?.company === parsed.data.company &&
-      currentProfile?.title === parsed.data.title &&
-      currentProfile?.profession === parsed.data.profession &&
-      currentProfile?.bio === parsed.data.bio &&
-      (parsed.data.linkedinUrl === undefined ||
-        currentProfile?.linkedinUrl === parsed.data.linkedinUrl) &&
-      currentTagIds.length === sortedNewTagIds.length &&
-      currentTagIds.every((id, i) => id === sortedNewTagIds[i]);
+      Boolean(currentProfile?.onboardingCompletedAt) && changeDetail === null;
 
     // onboardingCompletedAt renders to admins as "(submitted <date>)" on the
     // application detail screen, so it must track the applicant's most
@@ -547,6 +612,25 @@ export async function submitApplicationEvidence(
           action: "account.resubmit",
           subjectType: "user",
           subjectId: viewer.id,
+        },
+        tx,
+      );
+
+    // An approved member editing their own profile is not an application:
+    // no admin reviews it and nothing above records it. This row is the only
+    // trace of what changed (which fields, which tags), so it is written in
+    // this transaction and the save never lands without it. A save that
+    // changes nothing writes no row. The test is the status read under the
+    // row lock, not viewer.status: that was read before this transaction,
+    // and an approval that landed in between would leave the save unaudited.
+    if (currentUser?.status === "approved" && changeDetail)
+      await recordAudit(
+        {
+          actorId: viewer.id,
+          action: "member.profile_update",
+          subjectType: "user",
+          subjectId: viewer.id,
+          detail: changeDetail,
         },
         tx,
       );
