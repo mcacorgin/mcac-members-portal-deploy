@@ -15,6 +15,14 @@ import {
   type OutboxDeliveryScheduler,
 } from "@/lib/outbox";
 import { recordAudit } from "@/lib/audit";
+import { storeFilesForNewPost } from "@/lib/attachments";
+import {
+  describeFailure,
+  discardObjects,
+  writeDefinitelyFailed,
+} from "@/lib/attachments/cleanup";
+import { attachmentFilesError } from "@/lib/attachments/limits";
+import { getStorageDriver } from "@/lib/attachments/storage";
 import {
   createPostInputSchema,
   TYPE_CONFIG,
@@ -40,10 +48,16 @@ function fieldErrorsOf(error: z.ZodError): Record<string, string[]> {
   return out;
 }
 
+/**
+ * Publish a post with its files, or nothing at all. Files are stored first and
+ * their rows are written with the post, so no one sees a post that lacks some
+ * of its files and no one is notified about a post that failed.
+ */
 export async function createPost(
   viewer: Viewer | null,
   input: CreatePostInput,
   scheduleDelivery?: OutboxDeliveryScheduler,
+  files: readonly File[] = [],
 ): Promise<ActionResult<PostRow>> {
   const accessErr = memberAccessError(viewer);
   if (accessErr) return err(accessErr, "You cannot create posts.");
@@ -97,12 +111,44 @@ export async function createPost(
     ? new Date(Date.now() + expiryDays * 86400000)
     : null;
 
+  const filesError = attachmentFilesError(files);
+  if (filesError || (files.length > 0 && !capabilities.attachments)) {
+    return err("validation", "Check the highlighted fields.", {
+      attachment: [
+        filesError ?? "Attachments are not available for this post type.",
+      ],
+    });
+  }
+  const postId = crypto.randomUUID();
+  const stored = await storeFilesForNewPost(postId, files);
+  if (!stored) {
+    return err(
+      "internal",
+      files.length === 1
+        ? "Your post was not published because the file could not be uploaded. Please try again."
+        : "Your post was not published because a file could not be uploaded. Please try again.",
+    );
+  }
+
   const eventIds: number[] = [];
-  const post = await db.transaction(async (tx) => {
+  const writePost = () => db.transaction(async (tx) => {
     const [created] = await tx
       .insert(tables.posts)
-      .values({ type, authorId: v.id, title, body, metadata, expiresAt })
+      .values({
+        id: postId,
+        type,
+        authorId: v.id,
+        title,
+        body,
+        metadata,
+        expiresAt,
+      })
       .returning();
+    if (stored.length > 0) {
+      await tx
+        .insert(tables.attachments)
+        .values(stored.map((file) => ({ ...file, postId, uploaderId: v.id })));
+    }
     if (taggedUserIds.length > 0) {
       await tx
         .insert(tables.postTaggedMembers)
@@ -130,6 +176,29 @@ export async function createPost(
     }
     return created;
   });
+
+  let post: PostRow;
+  try {
+    post = await writePost();
+  } catch (error) {
+    if (stored.length === 0) throw error;
+    const failed = writeDefinitelyFailed(error);
+    console.error(
+      `[posts] saving post ${postId} with files ${failed ? "failed" : "has an unknown outcome; its files were kept"}: ${describeFailure(error)}`,
+    );
+    if (!failed) {
+      return err(
+        "internal",
+        "We could not confirm that your post was published. Check Home before you try again.",
+      );
+    }
+    await discardObjects(
+      getStorageDriver(),
+      postId,
+      stored.map((file) => file.objectKey),
+    );
+    return err("internal", "Your post was not published. Please try again.");
+  }
 
   scheduleDelivery?.(eventIds);
 

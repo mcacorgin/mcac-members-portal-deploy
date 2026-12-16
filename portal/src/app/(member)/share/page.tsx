@@ -2,10 +2,6 @@ import { redirect } from "next/navigation";
 import { requireViewer } from "@/lib/auth";
 import { enabledSections, memberAccessError } from "@/lib/authz";
 import { resolveLandingPath } from "@/lib/account/routing";
-import {
-  ALLOWED_ATTACHMENT_MIMES,
-  MAX_ATTACHMENT_BYTES,
-} from "@/lib/attachments";
 import { Button, ErrorState, PageHeader, ScreenId } from "@/components/ui";
 import { Composer } from "./composer";
 
@@ -40,11 +36,7 @@ export default async function SharePage() {
           }
         />
       ) : (
-        <Composer
-          enabledTypes={enabledTypes}
-          acceptMimes={[...ALLOWED_ATTACHMENT_MIMES]}
-          maxBytes={MAX_ATTACHMENT_BYTES}
-        />
+        <Composer enabledTypes={enabledTypes} />
       )}
     </div>
   );
