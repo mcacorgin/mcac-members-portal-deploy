@@ -141,16 +141,20 @@ function supabaseDriver(): StorageDriver {
   };
 }
 
-let driver: StorageDriver | undefined;
+let cached: { name: "local" | "supabase"; driver: StorageDriver } | undefined;
 
 export function getStorageDriver(): StorageDriver {
-  if (!driver) {
-    const driverName = resolveStorageDriverName(
-      process.env.STORAGE_DRIVER,
-      process.env.NODE_ENV,
-    );
-    driver =
-      driverName === "supabase" ? supabaseDriver() : localDriver();
+  const name = resolveStorageDriverName(
+    process.env.STORAGE_DRIVER,
+    process.env.NODE_ENV,
+  );
+  // Keyed by name so a test that switches the setting gets the driver it asked
+  // for, even when an earlier test in the same process used the other one.
+  if (cached?.name !== name) {
+    cached = {
+      name,
+      driver: name === "supabase" ? supabaseDriver() : localDriver(),
+    };
   }
-  return driver;
+  return cached.driver;
 }

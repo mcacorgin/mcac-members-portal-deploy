@@ -9,21 +9,20 @@ import {
 } from "@/lib/authz";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
 import { TYPE_CONFIG } from "@/lib/posts/types";
+import {
+  ALLOWED_ATTACHMENT_MIMES,
+  FILE_TOO_LARGE,
+  MAX_ATTACHMENT_BYTES,
+} from "./limits";
+import {
+  describeFailure,
+  discardObjects,
+  writeDefinitelyFailed,
+} from "./cleanup";
 import { getStorageDriver, makeObjectKey } from "./storage";
 
 // Authorized attachment upload/download (FILE-01, docs/build/attachments.md).
 // Object keys are random and never public; every download authorizes first.
-
-export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
-
-export const ALLOWED_ATTACHMENT_MIMES = [
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-] as const;
 
 const saveAttachmentInputSchema = z.object({
   postId: z.uuid(),
@@ -60,9 +59,14 @@ export async function saveAttachment(
   if (!parsed.success) {
     return err("validation", "Check the highlighted fields.", fieldErrorsOf(parsed.error));
   }
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-    return err("validation", "Attachments are limited to 10 MB.", {
-      sizeBytes: ["Attachments are limited to 10 MB."],
+  if (bytes.byteLength === 0) {
+    return err("validation", "This file is empty.", {
+      sizeBytes: ["This file is empty."],
+    });
+  }
+  if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+    return err("validation", FILE_TOO_LARGE, {
+      sizeBytes: [FILE_TOO_LARGE],
     });
   }
   const { postId, filename, mime } = parsed.data;
@@ -101,9 +105,54 @@ export async function saveAttachment(
       .returning();
     return ok(row);
   } catch (e) {
-    // Do not leave an orphan object if the row insert fails.
-    await driver.delete(objectKey).catch(() => undefined);
+    // Do not leave an unused object behind, but keep it when the outcome is
+    // unknown: the row may exist and point at it.
+    if (writeDefinitelyFailed(e)) {
+      await discardObjects(driver, postId, [objectKey]);
+    }
     throw e;
+  }
+}
+
+export type StoredFile = Pick<
+  typeof tables.attachments.$inferInsert,
+  "filename" | "mime" | "sizeBytes" | "objectKey"
+>;
+
+/**
+ * Store a new post's files before the post exists. All or nothing: the first
+ * failure stops the run, removes what was stored, and returns null. The caller
+ * writes the rows in the same transaction as the post.
+ */
+export async function storeFilesForNewPost(
+  postId: string,
+  files: readonly File[],
+): Promise<StoredFile[] | null> {
+  if (files.length === 0) return [];
+  const driver = getStorageDriver();
+  const stored: StoredFile[] = [];
+  const keys: string[] = [];
+  try {
+    for (const file of files) {
+      const objectKey = makeObjectKey(postId);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      // Listed before the upload: a failed upload may still have stored it.
+      keys.push(objectKey);
+      await driver.put(objectKey, bytes, file.type);
+      stored.push({
+        filename: file.name.slice(0, 255),
+        mime: file.type,
+        sizeBytes: bytes.byteLength,
+        objectKey,
+      });
+    }
+    return stored;
+  } catch (error) {
+    console.error(
+      `[attachments] upload failed for new post ${postId}: ${describeFailure(error)}`,
+    );
+    await discardObjects(driver, postId, keys);
+    return null;
   }
 }
 

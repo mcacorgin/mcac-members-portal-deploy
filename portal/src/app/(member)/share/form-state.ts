@@ -9,14 +9,6 @@ export type ShareFormState =
       code: ErrorCode;
       message: string;
       fieldErrors?: Record<string, string[]>;
-    }
-  | {
-      // The post published but the optional attachment failed; the post link
-      // is offered instead of retrying the whole draft (wireframe
-      // attachment-error state adapted to the publish-then-attach flow).
-      status: "attachment_failed";
-      postId: string;
-      message: string;
     };
 
 export const SHARE_IDLE: ShareFormState = { status: "idle" };

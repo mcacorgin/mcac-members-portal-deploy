@@ -44,6 +44,14 @@ const nextConfig: NextConfig = {
   // The floating dev-tools badge overlaps the 390px bottom tab bar and
   // intercepts taps during mobile review; dev-overlay errors still surface.
   devIndicators: false,
+  experimental: {
+    serverActions: {
+      // Next.js allows 1 MB by default. Leave room for 4 MB of attachments
+      // plus the other form fields
+      // (MAX_REQUEST_BYTES in src/lib/attachments/limits.ts), and stay under Vercel's 4.5 MB request cap.
+      bodySizeLimit: 4_400_000,
+    },
+  },
   async headers() {
     return [{ source: "/(.*)", headers: [...securityHeaders] }];
   },

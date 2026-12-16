@@ -26,7 +26,14 @@ import {
   containsMemberMention,
   InlineMemberMentionTextarea,
 } from "@/components/inline-member-mention-textarea";
-import { TYPE_LABELS, formatBytes } from "../posts/display";
+import {
+  ALLOWED_ATTACHMENT_MIMES,
+  MAX_ATTACHMENT_LABEL,
+  attachmentFiles,
+  attachmentFilesError,
+  shareFormSizeError,
+} from "@/lib/attachments/limits";
+import { TYPE_LABELS } from "../posts/display";
 import { publishShareAction, searchMembersAction } from "./actions";
 import { SHARE_IDLE, type MemberOption, type ShareFormState } from "./form-state";
 import {
@@ -37,14 +44,12 @@ import {
 import { draftFromForm, draftText, type TypeDrafts } from "./type-drafts";
 
 // SHARE-01 composer: neutral type choice, per-type fields, member tagging,
-// optional attachment. Submits through publishShareAction (createPost first,
-// then saveAttachment, then redirect to the new post). Switching type keeps
-// each type's details in a draft (see type-drafts.ts).
+// optional attachments. Submits through publishShareAction, which publishes
+// the post with all its files or not at all. Switching type keeps each type's
+// details in a draft (see type-drafts.ts).
 
 export type ComposerProps = {
   enabledTypes: PostTypeName[];
-  acceptMimes: string[];
-  maxBytes: number;
 };
 
 const MAX_TAGGED = 20;
@@ -96,16 +101,18 @@ function mandateFieldErrors(formData: FormData): Record<string, string[]> {
   return errors;
 }
 
-export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps) {
+export function Composer({ enabledTypes }: ComposerProps) {
   const [state, dispatch, pending] = useActionState<ShareFormState, FormData>(
     publishShareAction,
     SHARE_IDLE,
   );
   const formRef = useRef<HTMLFormElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [type, setType] = useState<PostTypeName | "">("");
   const [drafts, setDrafts] = useState<TypeDrafts>({});
   const [body, setBody] = useState("");
   const [tagged, setTagged] = useState<MemberOption[]>([]);
+  const [hasFiles, setHasFiles] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [clientFieldErrors, setClientFieldErrors] = useState<
     Record<string, string[]>
@@ -119,8 +126,16 @@ export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps)
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (fileError) return;
     const formData = new FormData(event.currentTarget);
+    // A request over the limit must not be sent: the host refuses it before
+    // our server code can answer with a normal message. Text counts too.
+    const sizeError = shareFormSizeError(formData);
+    setFileError(sizeError);
+    if (sizeError) {
+      fileInputRef.current?.focus();
+      return;
+    }
+    if (attachmentFiles(formData).length === 0) formData.delete("attachment");
     if (type === "opportunity") {
       const errors = mandateFieldErrors(formData);
       if (Object.keys(errors).length > 0) {
@@ -130,6 +145,15 @@ export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps)
     }
     setClientFieldErrors({});
     startTransition(() => dispatch(formData));
+  }
+
+  function removeFiles() {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+      fileInputRef.current.focus();
+    }
+    setHasFiles(false);
+    setFileError(null);
   }
 
   function chooseType(next: PostTypeName) {
@@ -447,7 +471,7 @@ export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps)
             htmlFor="share-attachment"
             hint={
               <span id="share-attachment-hint">
-                {`PDF, PNG, JPEG, WebP, XLSX, or DOCX · up to ${formatBytes(maxBytes)}.`}
+                {`PDF, PNG, JPEG, WebP, XLSX, or DOCX · one or more files, up to ${MAX_ATTACHMENT_LABEL} in total.`}
                 {type === "opportunity" ? (
                   <span className="mt-1 block text-ink-secondary">
                     {CONFIDENTIAL_ATTACHMENT_NOTE}
@@ -460,8 +484,10 @@ export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps)
             <input
               id="share-attachment"
               name="attachment"
+              ref={fileInputRef}
               type="file"
-              accept={acceptMimes.join(",")}
+              multiple
+              accept={ALLOWED_ATTACHMENT_MIMES.join(",")}
               disabled={pending}
               aria-invalid={attachmentError ? "true" : undefined}
               aria-describedby={
@@ -470,19 +496,25 @@ export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps)
                   : "share-attachment-hint"
               }
               onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file && file.size > maxBytes) {
-                  setFileError(
-                    `This file is ${formatBytes(file.size)}. Attachments are limited to ${formatBytes(maxBytes)}.`,
-                  );
-                  e.target.value = "";
-                  return;
-                }
-                setFileError(null);
+                const files = Array.from(e.target.files ?? []);
+                setHasFiles(files.length > 0);
+                setFileError(attachmentFilesError(files));
               }}
               className="block w-full min-h-tap cursor-pointer rounded-control border border-border-input bg-surface px-3 py-2.5 text-sm text-ink file:mr-3 file:cursor-pointer file:rounded-control file:border-0 file:bg-surface-subtle file:px-3 file:py-1.5 file:font-medium"
             />
           </FormField>
+          {hasFiles ? (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                onClick={removeFiles}
+              >
+                Remove attachments
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -491,18 +523,6 @@ export function Composer({ enabledTypes, acceptMimes, maxBytes }: ComposerProps)
           {state.code === "section_disabled"
             ? "This share type is not available for your account. Choose another type."
             : state.message}
-        </p>
-      ) : null}
-
-      {state.status === "attachment_failed" ? (
-        <p role="alert" className="text-sm font-medium text-warning">
-          {state.message}{" "}
-          <a
-            href={`/posts/${state.postId}`}
-            className="font-semibold underline"
-          >
-            View the published post
-          </a>
         </p>
       ) : null}
 

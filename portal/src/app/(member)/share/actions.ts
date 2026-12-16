@@ -7,19 +7,15 @@ import { memberAccessError } from "@/lib/authz";
 import { createPost } from "@/lib/posts/mutations";
 import { POST_TYPE_NAMES, type PostTypeName } from "@/lib/posts/types";
 import { mandateOpportunityMetadataFromForm } from "@/lib/posts/opportunity";
-import {
-  ALLOWED_ATTACHMENT_MIMES,
-  MAX_ATTACHMENT_BYTES,
-  saveAttachment,
-} from "@/lib/attachments";
+import { attachmentFiles } from "@/lib/attachments/limits";
 import { searchMentionableMembers } from "@/lib/posts/queries";
 import { ok, err, type ActionResult } from "@/lib/contracts/result";
 import type { MemberOption, ShareFormState } from "./form-state";
 import { scheduleOutboxDelivery } from "@/lib/notifications/delivery";
 
 // SHARE-01 server actions. The posts kernel re-authorizes everything; this
-// file adapts FormData to CreatePostInput and runs the publish-then-attach
-// flow (createPost first, saveAttachment second, then redirect).
+// file adapts FormData to CreatePostInput. createPost stores the files and
+// publishes the post together, or does neither.
 
 function text(formData: FormData, name: string): string {
   const value = formData.get(name);
@@ -102,35 +98,6 @@ export async function publishShareAction(
   const built = buildMetadata(type, formData);
   if ("error" in built) return built.error;
 
-  // Validate the optional attachment BEFORE publishing so an invalid file
-  // fails the whole submit while the draft is still intact.
-  const file = formData.get("attachment");
-  const hasFile = file instanceof File && file.size > 0;
-  if (hasFile) {
-    if (file.size > MAX_ATTACHMENT_BYTES) {
-      return {
-        status: "error",
-        code: "validation",
-        message: "Check the highlighted fields.",
-        fieldErrors: { attachment: ["Attachments are limited to 10 MB."] },
-      };
-    }
-    if (
-      !(ALLOWED_ATTACHMENT_MIMES as readonly string[]).includes(file.type)
-    ) {
-      return {
-        status: "error",
-        code: "validation",
-        message: "Check the highlighted fields.",
-        fieldErrors: {
-          attachment: [
-            "Use an accepted file type: PDF, PNG, JPEG, WebP, XLSX, or DOCX.",
-          ],
-        },
-      };
-    }
-  }
-
   const taggedUserIds = formData
     .getAll("taggedUserIds")
     .filter((v): v is string => typeof v === "string" && v.length > 0)
@@ -146,6 +113,7 @@ export async function publishShareAction(
       taggedUserIds,
     },
     scheduleOutboxDelivery,
+    attachmentFiles(formData),
   );
   if (!created.ok) {
     return {
@@ -155,37 +123,8 @@ export async function publishShareAction(
       fieldErrors: created.fieldErrors,
     };
   }
-  const post = created.data;
-
-  if (hasFile) {
-    let attached = false;
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const result = await saveAttachment(viewer, {
-        postId: post.id,
-        filename: file.name || "attachment",
-        mime: file.type as (typeof ALLOWED_ATTACHMENT_MIMES)[number],
-        sizeBytes: file.size,
-        bytes,
-      });
-      attached = result.ok;
-    } catch (error) {
-      console.error("[share] attachment upload failed", error);
-      attached = false;
-    }
-    if (!attached) {
-      revalidatePath("/home");
-      return {
-        status: "attachment_failed",
-        postId: post.id,
-        message:
-          "Your post was published, but the attachment could not be uploaded. Open the post to try again later.",
-      };
-    }
-  }
-
   revalidatePath("/home");
-  redirect(`/posts/${post.id}`);
+  redirect(`/posts/${created.data.id}`);
 }
 
 export async function searchMembersAction(
