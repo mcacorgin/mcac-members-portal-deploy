@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { canonicalHostRedirect } from "@/lib/canonical-host";
 
 function equal(value: string, expected: string): boolean {
   const left = Buffer.from(value);
@@ -24,6 +25,33 @@ function credentials(request: NextRequest): [string, string] | null {
 }
 
 export function proxy(request: NextRequest) {
+  // One address per deployment; the rule and its reasons are in
+  // lib/canonical-host.ts. This runs first, before the gate below. "no-store"
+  // keeps a browser from remembering the redirect, so the configured address
+  // stays free to change.
+  const canonical = canonicalHostRedirect({
+    // Set by the hosting platform. A preview build is "preview", and a local
+    // build has none, so neither ever sends anyone elsewhere.
+    vercelEnv: process.env.VERCEL_ENV,
+    // AUTH_URL only, with no fall back to NEXTAUTH_URL: the redirect acts
+    // only where the address was set on purpose.
+    authUrl: process.env.AUTH_URL,
+    method: request.method,
+    // The same order Auth.js reads them in (@auth/core lib/utils/env.js:81).
+    host: request.headers.get("x-forwarded-host") ?? request.headers.get("host"),
+    // Next makes a redirect to this address relative, so it must not be the
+    // target.
+    serverHost: request.nextUrl.host,
+    pathname: request.nextUrl.pathname,
+    search: request.nextUrl.search,
+  });
+  if (canonical) {
+    return NextResponse.redirect(canonical, {
+      status: 308,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+
   const username = process.env.DEV_ACCESS_USERNAME;
   const password = process.env.DEV_ACCESS_PASSWORD;
 
