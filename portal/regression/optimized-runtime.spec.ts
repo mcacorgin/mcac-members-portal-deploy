@@ -48,6 +48,39 @@ test("production health check fails closed for the local-safe test profile", asy
   });
 });
 
+test("the configured address is never redirected to itself", async ({
+  request,
+}) => {
+  // The one-address rule is on here (VERCEL_ENV and AUTH_URL in
+  // playwright.production.config.ts), and this server is on the configured
+  // address. Next would make a redirect to it relative, and the browser
+  // would follow it without end. So no header and no second name for this
+  // machine may start one. The redirect itself needs two real hostnames;
+  // lib/canonical-host.test.ts covers it.
+  const forwarded = await request.get("/sign-in?returnTo=%2Fpeople", {
+    maxRedirects: 0,
+    headers: { "x-forwarded-host": "second-host.example" },
+  });
+  expect(forwarded.status()).toBe(200);
+
+  const otherName = await request.get("http://localhost:3112/sign-in", {
+    maxRedirects: 0,
+  });
+  expect(otherName.status()).toBe(200);
+
+  // Schedulers and the uptime check do not follow a redirect.
+  const health = await request.get("/api/health", {
+    maxRedirects: 0,
+    headers: { "x-forwarded-host": "second-host.example" },
+  });
+  expect(health.status()).toBe(503);
+  const jobs = await request.get("/api/jobs/run", {
+    maxRedirects: 0,
+    headers: { "x-forwarded-host": "second-host.example" },
+  });
+  expect(jobs.status()).toBe(403);
+});
+
 test("approved member can navigate the optimized member experience", async ({
   page,
 }) => {

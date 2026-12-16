@@ -1,4 +1,4 @@
-import NextAuth, { type NextAuthConfig } from "next-auth";
+import NextAuth, { AuthError, type NextAuthConfig } from "next-auth";
 import { cache } from "react";
 import { getToken } from "next-auth/jwt";
 import type { NextRequest } from "next/server";
@@ -22,7 +22,9 @@ import {
 } from "@/lib/account/linked-accounts";
 import { linkedInProfilePicture } from "@/lib/linkedin-profile";
 import { recordAudit } from "@/lib/audit";
-import { sessionCookieName } from "@/lib/auth-cookie-name";
+import { invalidCheckLogLine } from "@/lib/auth-check-context";
+import { authErrorDetails } from "@/lib/auth-error-details";
+import { sessionCookieName, stateCookieName } from "@/lib/auth-cookie-name";
 
 // Orchestrator-owned auth wiring (shared contract). Sessions are JWTs that
 // prove identity ONLY - every permission decision reloads the user row via
@@ -179,13 +181,98 @@ const baseConfig: NextAuthConfig = {
  * changing this would put the two resolutions back out of step.
  */
 function requestSessionCookieName(request: NextRequest): string {
-  return sessionCookieName({
+  return sessionCookieName(cookieNameInput(request));
+}
+
+/** The three inputs every Auth.js cookie name for this request depends on. */
+function cookieNameInput(request: NextRequest) {
+  return {
     requestUrl: request.url,
     // Nullish between the two, exactly as next-auth/lib/env.js:6 does, so an
     // empty AUTH_URL shadows NEXTAUTH_URL instead of falling through to it.
     envUrl: process.env.AUTH_URL ?? process.env.NEXTAUTH_URL,
     useSecureCookies: baseConfig.useSecureCookies,
-  });
+  };
+}
+
+const RED = "\x1b[31m";
+const RESET = "\x1b[0m";
+
+/** Every provider id in `baseConfig.providers`, for the error log below. */
+const PROVIDER_IDS = ["linkedin", "credentials"];
+
+/**
+ * What Auth.js prints for an error when no logger is set, after
+ * @auth/core lib/utils/logger.js:7-22. A `logger.error` in the config
+ * REPLACES that default (logger.js:42-43) and the library does not export
+ * it, so the handler below has to print these lines itself or every auth
+ * error would lose them.
+ *
+ * One line differs on purpose. The library prints every field of the cause
+ * after "[auth][details]". That can be the state value the server expected,
+ * or the provider's token response. Here that line holds only what
+ * lib/auth-error-details.ts lets through: a known provider, a standard
+ * error code and the names of the other fields. No state, code or token
+ * value can be in it.
+ */
+function logAuthError(error: Error): void {
+  const name = error instanceof AuthError ? error.type : error.name;
+  console.error(`${RED}[auth][error]${RESET} ${name}: ${error.message}`);
+  const cause: unknown = error.cause;
+  if (
+    cause &&
+    typeof cause === "object" &&
+    "err" in cause &&
+    cause.err instanceof Error
+  ) {
+    const data = Object.fromEntries(
+      Object.entries(cause).filter(([key]) => key !== "err"),
+    );
+    console.error(`${RED}[auth][cause]${RESET}:`, cause.err.stack);
+    const details = authErrorDetails(data, PROVIDER_IDS);
+    if (details) {
+      console.error(`${RED}[auth][details]${RESET}:`, JSON.stringify(details));
+    }
+  } else if (error.stack) {
+    console.error(error.stack.replace(/.*/, "").substring(1));
+  }
+}
+
+/**
+ * One more line when an OAuth check fails, so the log says what the request
+ * looked like; lib/auth-check-context.ts explains why and what it holds.
+ * Only the NAMES of cookies and query parameters leave this function.
+ *
+ * This runs inside the library's own error handling (@auth/core
+ * index.js:120-141). A throw here would turn the redirect back to the
+ * sign-in page into a server error, so nothing may escape.
+ */
+function logInvalidCheckContext(
+  error: Error,
+  request: NextRequest | undefined,
+): void {
+  if (!request) return;
+  if (!(error instanceof AuthError) || error.type !== "InvalidCheck") return;
+  try {
+    const names = cookieNameInput(request);
+    console.error(
+      invalidCheckLogLine({
+        // The same order Auth.js reads them in (@auth/core
+        // lib/utils/env.js:81).
+        host:
+          request.headers.get("x-forwarded-host") ??
+          request.headers.get("host"),
+        userAgent: request.headers.get("user-agent"),
+        referrer: request.headers.get("referer"),
+        cookieNames: request.cookies.getAll().map((cookie) => cookie.name),
+        paramNames: [...request.nextUrl.searchParams.keys()],
+        stateCookie: stateCookieName(names),
+        sessionCookie: sessionCookieName(names),
+      }),
+    );
+  } catch (failure) {
+    console.error("auth: failed to log the InvalidCheck context", failure);
+  }
 }
 
 /**
@@ -234,6 +321,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth((request) => {
 
   return {
     ...baseConfig,
+    logger: {
+      error(error) {
+        logAuthError(error);
+        logInvalidCheckContext(error, request);
+      },
+    },
     events: {
       ...baseConfig.events,
       async linkAccount({ user, account }) {

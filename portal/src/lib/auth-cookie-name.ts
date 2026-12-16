@@ -37,8 +37,21 @@ type SessionCookieInput = {
  *   wins over an https URL (@auth/core lib/init.js:69).
  */
 export function sessionCookieName(input: SessionCookieInput): string {
+  return `${securePrefix(input)}authjs.session-token`;
+}
+
+/**
+ * The OAuth state cookie name for the same request. It takes the same prefix
+ * by the same rule (@auth/core lib/utils/cookie.js:87-96). Used only to log
+ * whether that cookie was present when a state check failed.
+ */
+export function stateCookieName(input: SessionCookieInput): string {
+  return `${securePrefix(input)}authjs.state`;
+}
+
+function securePrefix(input: SessionCookieInput): string {
   const secure =
     input.useSecureCookies ??
     new URL(input.envUrl || input.requestUrl).protocol === "https:";
-  return `${secure ? "__Secure-" : ""}authjs.session-token`;
+  return secure ? "__Secure-" : "";
 }
